@@ -77,34 +77,46 @@ cd firelink && make install
 
 ---
 
-### `vpn` — Multi-VPN Orchestrator
+### `vpn` — VPN Orchestrator
 
-Manages OpenVPN + FortiVPN + sing-box connections with graceful startup/shutdown.
+Manages Cisco Secure Client + sing-box connections with graceful startup/shutdown.
 
 ```
-Usage: sudo vpn [options]
+Usage: vpn [options]
 
 Options:
-  -o          OpenVPN only
-  -f          FortiVPN only
+  -c          Cisco Secure Client only (via vpn/cisco.sh)
+  -tc [NAME]  sing-box TUN + Cisco (default when no flag is given)
+  -sc [NAME]  sing-box proxy :2080 + Cisco
   -s          sing-box proxy on :2080 (fzf config picker)
   -s NAME     sing-box with NAME.json from singbox dir
   -t [NAME]   sing-box TUN mode — per-app routing
+  -sP / -tP   pick one node (fzf) from a subscription config, not urltest auto
+  -p, --proxy toggle shell proxy (127.0.0.1:2080)
+  -k, --kill  kill all VPN processes
   -e, --edit  interactively edit the TUN app list (fzf add/remove)
-  -c, --check test every sing-box config, list working ones + latency
+  --check     test every sing-box config, list working ones + latency
   -a URL [NAME]  import a subscription (all nodes, auto-picks fastest); remembers URL
   -a          list saved subscriptions
   -u [NAME]   refresh saved sub(s) from their URL (all if no NAME)
-  -of/-fs/-ofs  any combination
 
 Examples:
-  vpn              run all three
+  vpn              run sing-box TUN + Cisco (-tc)
+  vpn -c           Cisco Secure Client only
   vpn -s           sing-box proxy with fzf picker
   vpn -s free1     sing-box proxy with free1.json
   vpn -t           TUN mode, pick config via fzf
   vpn -t free1     TUN mode with free1.json
-  vpn -of          OpenVPN + FortiVPN
+  vpn -sc free1    sing-box proxy + Cisco
 ```
+
+**Standalone Cisco CLI** — `vpn/cisco.sh` can also be invoked directly (or symlinked as `cisco`):
+```bash
+cisco up       # connect with TOTP (default)
+cisco down     # disconnect
+cisco status   # show connection state and stats
+```
+Credentials are read from `.env` (`CISCO_HOST`, `CISCO_USER`, `CISCO_PASS`, `CISCO_TOTP_SECRET`), with fallback to `~/.cisco/config`.
 
 **Two sing-box modes:**
 
@@ -135,7 +147,7 @@ TUN tunneled apps  (~/singbox/tun_apps.txt)
 
 Manual find of a process name: `ps -axo comm= | sed 's#.*/##' | sort -u | grep -i <app>`.
 
-**Find a working config** with `vpn -c`. Spins every `~/singbox/*.json` up on its own
+**Find a working config** with `vpn --check`. Spins every `~/singbox/*.json` up on its own
 loopback port in parallel, fetches through it, then tears it down. Working ones first,
 fastest at the top:
 ```
@@ -207,17 +219,28 @@ cp .env.example .env
 ln -sf ~/arsenal/netinfo ~/.local/bin/netinfo
 ln -sf ~/arsenal/arz ~/.local/bin/arz
 ln -sf ~/arsenal/net-reset ~/.local/bin/net-reset
+ln -sf ~/arsenal/vpn/cisco.sh ~/.local/bin/cisco
+```
+
+Add the `vpn` wrapper to `~/.zshrc`:
+```bash
+vpn() {
+  case "${1:-}" in
+    -p|--proxy)  source "$HOME/arsenal/vpn/vpn.sh" "$@" ;;
+    -e|--edit|--check|-a|--add|-u|--update)
+                 bash "$HOME/arsenal/vpn/vpn.sh" "$@" ;;
+    *)           sudo bash "$HOME/arsenal/vpn/vpn.sh" "$@" ;;
+  esac
+}
 ```
 
 ## Dependencies
 
 | Tool | Install |
 |------|---------|
-| `aria2` | `brew install aria2` |
-| `openfortivpn` | `brew install openfortivpn` |
-| `openconnect` | `brew install openconnect` |
-| `openvpn` | `brew install openvpn` |
+| Cisco Secure Client | `/opt/cisco/secureclient/bin/vpn` |
 | `sing-box` | `brew install sing-box` |
 | `oathtool` | `brew install oath-toolkit` |
+| `timeout` | `brew install coreutils` |
 | `fzf` | `brew install fzf` |
 | `speedtest` | `brew install speedtest-cli` |

@@ -80,21 +80,28 @@ fi
 echo -e "\n${B}  Interfaces${R}"
 sep
 
+CISCO_IF=$(scutil <<< "show State:/Network/Service/com.cisco.anyconnect/IPv4" 2>/dev/null \
+  | awk '/InterfaceName/{print $3}')
+
 ifconfig 2>/dev/null | awk '
   /^[a-zA-Z]/ { iface = $1; gsub(/:/, "", iface) }
   /inet / && !/^127\./ && $2 !~ /^127\./ {
     print iface " " $2
   }
 ' | while read -r iface ip; do
-  case "$iface" in
-    ppp*)         tag="${M}"; note="FortiVPN (ppp)" ;;
-    utun*|tun*)   tag="${M}"; note="VPN tunnel" ;;
-    en0)          tag="${G}"; note="WiFi" ;;
-    en1)          tag="${G}"; note="Ethernet" ;;
-    en*)          tag="${G}"; note="" ;;
-    bridge*)      tag="${D}"; note="bridge" ;;
-    *)            tag="${C}"; note="" ;;
-  esac
+  if [[ -n "$CISCO_IF" && "$iface" == "$CISCO_IF" ]]; then
+    tag="${M}"; note="Cisco VPN"
+  else
+    case "$iface" in
+      ppp*)         tag="${M}"; note="FortiVPN (ppp)" ;;
+      utun*|tun*)   tag="${M}"; note="VPN tunnel" ;;
+      en0)          tag="${G}"; note="WiFi" ;;
+      en1)          tag="${G}"; note="Ethernet" ;;
+      en*)          tag="${G}"; note="" ;;
+      bridge*)      tag="${D}"; note="bridge" ;;
+      *)            tag="${C}"; note="" ;;
+    esac
+  fi
   printf "  ${tag}%-10s${R}  ${Y}%-18s${R}" "$iface" "$ip"
   [[ -n "$note" ]] && printf "${D}%s${R}" "$note"
   echo ""
@@ -116,6 +123,7 @@ DNS=$(scutil --dns 2>/dev/null | awk '/nameserver/ {print $3}' | sort -u | tr '\
 
 # ── VPN processes ────────────────────────────────────────────
 VPNS=()
+[[ -n "$CISCO_IF" ]]  && VPNS+=("Cisco")
 pgrep -x openfortivpn &>/dev/null && VPNS+=("FortiVPN")
 pgrep -x openvpn      &>/dev/null && VPNS+=("OpenVPN")
 pgrep -x openconnect  &>/dev/null && VPNS+=("OpenConnect")

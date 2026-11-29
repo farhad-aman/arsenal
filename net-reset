@@ -41,6 +41,12 @@ echo ""
 
 # ── Step 1: Kill all VPN processes ────────────────────────────
 log "[1/6] Killing VPN processes..."
+if [[ -x /opt/cisco/secureclient/bin/vpn ]]; then
+    /usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' /opt/cisco/secureclient/bin/vpn disconnect >/dev/null 2>&1 || true
+fi
+if grep -q "# vpn.sh gateway pin" /etc/hosts 2>/dev/null; then
+    sudo sed -i '' '/# vpn.sh gateway pin/d' /etc/hosts 2>/dev/null || true
+fi
 sudo killall -9 openfortivpn 2>/dev/null || true
 sudo killall -9 pppd         2>/dev/null || true
 sudo killall -9 openvpn      2>/dev/null || true

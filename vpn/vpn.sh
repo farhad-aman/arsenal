@@ -5,7 +5,7 @@
 #   vpn                            same as vpn -tc
 #   vpn -k, --kill                 kill all VPN processes
 #   vpn -p, --proxy                toggle shell proxy (127.0.0.1:2080)
-#   vpn -c                         Cisco Secure Client only (via ~/.cisco/cisco.sh)
+#   vpn -c                         Cisco Secure Client only (via vpn/cisco.sh)
 #   vpn -tc [NAME]                 sing-box TUN + Cisco
 #   vpn -s                         sing-box proxy :2080 (fzf config picker)
 #   vpn -s NAME                    sing-box with NAME.json
@@ -32,9 +32,10 @@
 #       esac
 #     }
 #
-# Requires: sing-box, fzf, .env, ~/.cisco/cisco.sh (for -c)
+# Requires: sing-box, fzf, oathtool, timeout, .env
 
-ENV_FILE="$(dirname "$0")/../.env"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ENV_FILE="$SCRIPT_DIR/../.env"
 [[ -f "$ENV_FILE" ]] || { echo "Missing .env — copy .env.example and fill values"; exit 1; }
 source "$ENV_FILE"
 
@@ -47,7 +48,7 @@ log()  { echo -e "${CYAN}[vpn]${RESET} $*"; }
 ok()   { echo -e "${GREEN}[ok]${RESET}  $*"; }
 
 USER_HOME="$(eval echo "~${SUDO_USER:-$USER}")"
-CISCO_SH="${CISCO_SH:-$USER_HOME/.cisco/cisco.sh}"
+CISCO_SH="${CISCO_SH:-$SCRIPT_DIR/cisco.sh}"
 
 # Cisco's vpn CLI talks to the per-user agent — run it as the real user, not root.
 # su, not `sudo -u`: sudo's pty mode hangs forever when its output is piped.
@@ -64,10 +65,15 @@ cisco_connected() { vpn_cisco status 2>/dev/null | grep -q 'state: Connected'; }
 # VPN is up, so the gateway name needs its own rule. Rebuilt on every start because
 # the gateway IP flips and which public resolvers are reachable changes day to day.
 refresh_gateway_dns() {
-    local host servers
-    host=$(sed -n 's/^HOST=//p' "$USER_HOME/.cisco/config")
+    local host servers cfg
+    host="${CISCO_HOST:-}"
+    if [[ -z "$host" ]]; then
+        cfg="${CISCO_CONFIG:-$USER_HOME/.cisco/config}"
+        [[ -f "$cfg" ]] && host=$(sed -n 's/^HOST=//p' "$cfg" | tr -d "\"'")
+    fi
     [[ -n "$host" ]] || return 0
     servers=$(scutil --dns | awk '/^resolver #1$/{f=1} f&&/nameserver\[/{print $3} f&&/^$/{exit}')
+    mkdir -p /etc/resolver
     for s in $servers 8.8.8.8 1.1.1.1; do echo "nameserver $s"; done > "/etc/resolver/$host"
     flush_dns
     pin_open_gateway "$host"
@@ -144,6 +150,7 @@ vpn_proxy() {
 vpn_edit() {
     local f="${SINGBOX_DIR}/tun_apps.txt"
     command -v fzf >/dev/null 2>&1 || { echo "fzf required for -e"; return 1; }
+    mkdir -p "${SINGBOX_DIR}"
     touch "$f"
 
     _apps()   { grep -vE '^[[:space:]]*#|^[[:space:]]*$' "$f"; }
@@ -196,6 +203,7 @@ _sub_name_from_url() {   # gorbe.rnziscoding.baby -> gorbe
 }
 
 _sub_save() {   # $1=name  $2=url  — upsert into subs.conf
+    mkdir -p "${SINGBOX_DIR}"
     touch "$SUBS_FILE"
     local tmp; tmp="$(mktemp)"
     grep -vE "^$1"$'\t' "$SUBS_FILE" > "$tmp" 2>/dev/null || true
@@ -208,6 +216,7 @@ _sub_url_for() { grep -E "^$1"$'\t' "$SUBS_FILE" 2>/dev/null | head -1 | cut -f2
 _sub_import() {   # $1=name  $2=url  — fetch + write config + validate
     local name="$1" url="$2"
     local out="${SINGBOX_DIR}/${name}.json"
+    mkdir -p "${SINGBOX_DIR}"
     log "Importing '$name' <- $url"
     python3 "$(dirname "$0")/sub2singbox.py" "$url" "$out" || return 1
     if sing-box check -c "$out" >/dev/null 2>&1; then
